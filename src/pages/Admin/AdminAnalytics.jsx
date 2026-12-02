@@ -1,33 +1,32 @@
+import { useEffect, useState } from "react";
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
 import AdminSidebar from "../../components/AdminSidebar";
 import { useDarkMode } from "../../context/DarkModeContext";
+import { useNotification } from "../../context/NotificationContext";
+import { apiAdminStats } from "../../utils/api";
 
 export default function AdminAnalytics({ setIsLoggedIn }) {
   const { isDarkMode } = useDarkMode();
 
-  const userGrowthData = [
-    { month: "Jan", users: 180, activeUsers: 120 },
-    { month: "Feb", users: 220, activeUsers: 140 },
-    { month: "Mar", users: 280, activeUsers: 180 },
-    { month: "Apr", users: 350, activeUsers: 220 },
-    { month: "May", users: 450, activeUsers: 280 },
-    { month: "Jun", users: 580, activeUsers: 350 },
-  ];
+  const { addNotification } = useNotification();
+  const [data, setData] = useState(null);
 
-  const analysisData = [
-    { month: "Jan", completed: 45, pending: 12 },
-    { month: "Feb", completed: 62, pending: 18 },
-    { month: "Mar", completed: 78, pending: 22 },
-    { month: "Apr", completed: 95, pending: 28 },
-    { month: "May", completed: 120, pending: 35 },
-    { month: "Jun", completed: 145, pending: 42 },
-  ];
+  useEffect(() => {
+    apiAdminStats()
+      .then(setData)
+      .catch((err) => addNotification(err.message, "error"));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const shortDate = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const daily = data ? data.daily.map((d) => ({ ...d, month: shortDate(d.date) })) : [];
+  const userGrowthData = daily.map((d) => ({ month: d.month, signups: d.signups }));
+  const analysisData = daily.map((d) => ({ month: d.month, analyses: d.analyses }));
+  const by = data ? data.analyses_by_status : { "Likely Healthy": 0, Inconclusive: 0, "Likely PD": 0 };
   const reportTypeData = [
-    { name: "Positive", value: 35, color: "#10b981" },
-    { name: "Negative", value: 45, color: "#6b7280" },
-    { name: "Inconclusive", value: 20, color: "#f59e0b" },
-  ];
+    { name: "Likely PD", value: by["Likely PD"], color: "#ef4444" },
+    { name: "Likely Healthy", value: by["Likely Healthy"], color: "#10b981" },
+    { name: "Inconclusive", value: by.Inconclusive, color: "#f59e0b" },
+  ].filter((x) => x.value > 0);
 
   const bgGradient = isDarkMode
     ? "linear-gradient(135deg, #0f1729 0%, rgba(20, 45, 100, 0.8) 100%)"
@@ -80,17 +79,16 @@ export default function AdminAnalytics({ setIsLoggedIn }) {
                   margin: "0 0 20px 0",
                 }}
               >
-                User Growth (6 Months)
+                New Sign-ups (Last 14 Days)
               </h2>
               <ResponsiveContainer width="100%" height={300}>
                 <LineChart data={userGrowthData}>
                   <CartesianGrid strokeDasharray="3 3" stroke={isDarkMode ? "rgba(59, 130, 246, 0.2)" : "rgba(59, 130, 246, 0.1)"} />
-                  <XAxis stroke={textSecondary} />
+                  <XAxis dataKey="month" stroke={textSecondary} />
                   <YAxis stroke={textSecondary} />
                   <Tooltip contentStyle={{ backgroundColor: cardBg, borderColor: "#3b82f6" }} />
                   <Legend />
-                  <Line type="monotone" dataKey="users" stroke="#3b82f6" strokeWidth={2} dot={{ r: 4 }} />
-                  <Line type="monotone" dataKey="activeUsers" stroke="#10b981" strokeWidth={2} dot={{ r: 4 }} />
+                  <Line type="monotone" dataKey="signups" stroke="#3b82f6" strokeWidth={2} dot={{ r: 4 }} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -113,17 +111,16 @@ export default function AdminAnalytics({ setIsLoggedIn }) {
                   margin: "0 0 20px 0",
                 }}
               >
-                Analysis Status (6 Months)
+                Analyses (Last 14 Days)
               </h2>
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={analysisData}>
                   <CartesianGrid strokeDasharray="3 3" stroke={isDarkMode ? "rgba(59, 130, 246, 0.2)" : "rgba(59, 130, 246, 0.1)"} />
-                  <XAxis stroke={textSecondary} />
+                  <XAxis dataKey="month" stroke={textSecondary} />
                   <YAxis stroke={textSecondary} />
                   <Tooltip contentStyle={{ backgroundColor: cardBg, borderColor: "#3b82f6" }} />
                   <Legend />
-                  <Bar dataKey="completed" fill="#10b981" radius={[8, 8, 0, 0]} />
-                  <Bar dataKey="pending" fill="#f59e0b" radius={[8, 8, 0, 0]} />
+                  <Bar dataKey="analyses" fill="#10b981" radius={[8, 8, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -146,7 +143,7 @@ export default function AdminAnalytics({ setIsLoggedIn }) {
                   margin: "0 0 20px 0",
                 }}
               >
-                Report Type Distribution
+                Result Distribution
               </h2>
               <ResponsiveContainer width="100%" height={300}>
                 <PieChart>
@@ -155,7 +152,7 @@ export default function AdminAnalytics({ setIsLoggedIn }) {
                     cx="50%"
                     cy="50%"
                     labelLine={false}
-                    label={({ name, value }) => `${name}: ${value}%`}
+                    label={({ name, value }) => `${name}: ${value}`}
                     outerRadius={100}
                     fill="#8884d8"
                     dataKey="value"
@@ -207,7 +204,7 @@ export default function AdminAnalytics({ setIsLoggedIn }) {
                     Total Users
                   </p>
                   <p style={{ color: textPrimary, fontSize: "22px", fontWeight: "700", margin: "8px 0 0 0" }}>
-                    1,234
+                    {data ? data.users_total : "-"}
                   </p>
                 </div>
                 <div
@@ -218,10 +215,10 @@ export default function AdminAnalytics({ setIsLoggedIn }) {
                   }}
                 >
                   <p style={{ color: textSecondary, fontSize: "12px", margin: 0 }}>
-                    Completed Analysis
+                    Total Analyses
                   </p>
                   <p style={{ color: "#10b981", fontSize: "22px", fontWeight: "700", margin: "8px 0 0 0" }}>
-                    5,678
+                    {data ? data.analyses_total : "-"}
                   </p>
                 </div>
                 <div
@@ -232,10 +229,10 @@ export default function AdminAnalytics({ setIsLoggedIn }) {
                   }}
                 >
                   <p style={{ color: textSecondary, fontSize: "12px", margin: 0 }}>
-                    Pending Analysis
+                    Likely PD Results
                   </p>
                   <p style={{ color: "#f59e0b", fontSize: "22px", fontWeight: "700", margin: "8px 0 0 0" }}>
-                    342
+                    {data ? by["Likely PD"] : "-"}
                   </p>
                 </div>
                 <div
@@ -246,10 +243,10 @@ export default function AdminAnalytics({ setIsLoggedIn }) {
                   }}
                 >
                   <p style={{ color: textSecondary, fontSize: "12px", margin: 0 }}>
-                    Success Rate
+                    Average PD Score
                   </p>
                   <p style={{ color: "#8b5cf6", fontSize: "22px", fontWeight: "700", margin: "8px 0 0 0" }}>
-                    94.2%
+                    {data ? `${data.average_score}%` : "-"}
                   </p>
                 </div>
               </div>

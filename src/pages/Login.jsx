@@ -5,8 +5,11 @@ import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import { useDarkMode } from "../context/DarkModeContext";
 import { useNotification } from "../context/NotificationContext";
+import { useAuth } from "../context/AuthContext";
+import { apiLogin, apiGoogleLogin } from "../utils/api";
+import GoogleButton from "../components/GoogleButton";
 
-export default function Login({ setIsLoggedIn, setIsAdminLoggedIn }) {
+export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [inputValue, setInputValue] = useState({ user: "", pass: "" });
   const [isLoading, setIsLoading] = useState(false);
@@ -14,18 +17,21 @@ export default function Login({ setIsLoggedIn, setIsAdminLoggedIn }) {
   const { isDarkMode } = useDarkMode();
   const navigate = useNavigate();
   const { addNotification } = useNotification();
+  const { signIn } = useAuth();
 
   const validateForm = () => {
     let newErrors = { user: "", pass: "" };
     let isValid = true;
 
-    // Email validation
+    // Email or username validation
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!inputValue.user.trim()) {
-      newErrors.user = "Email is required";
+    const usernameRegex = /^[A-Za-z0-9_.]{3,30}$/;
+    const identifier = inputValue.user.trim();
+    if (!identifier) {
+      newErrors.user = "Email or username is required";
       isValid = false;
-    } else if (!emailRegex.test(inputValue.user)) {
-      newErrors.user = "Please enter a valid email address";
+    } else if (!emailRegex.test(identifier) && !usernameRegex.test(identifier)) {
+      newErrors.user = "Enter a valid email address or username";
       isValid = false;
     }
 
@@ -42,7 +48,14 @@ export default function Login({ setIsLoggedIn, setIsAdminLoggedIn }) {
     return isValid;
   };
 
-  const handleLogin = (e) => {
+  const finishLogin = (res) => {
+    signIn(res.token, res.user);
+    const isAdmin = res.user.role === "admin";
+    addNotification(isAdmin ? "Admin login successful" : "Login successful! Welcome back", "success");
+    navigate(isAdmin ? "/admin/dashboard" : "/dashboard");
+  };
+
+  const handleLogin = async (e) => {
     e.preventDefault();
 
     if (!validateForm()) {
@@ -50,27 +63,28 @@ export default function Login({ setIsLoggedIn, setIsAdminLoggedIn }) {
       return;
     }
 
-    const isAdminLogin =
-      inputValue.user.trim().toLowerCase() === "admin@neurovox.com" &&
-      inputValue.pass === "Admin@123";
-
     setIsLoading(true);
-    addNotification(isAdminLogin ? "Accessing admin panel..." : "Logging in...", "info");
-
-    setTimeout(() => {
+    addNotification("Logging in...", "info");
+    try {
+      finishLogin(await apiLogin(inputValue.user.trim(), inputValue.pass));
+    } catch (err) {
+      setErrors({ user: "", pass: err.message });
+      addNotification(err.message, "error");
+    } finally {
       setIsLoading(false);
-      if (isAdminLogin) {
-        setIsAdminLoggedIn(true);
-        setIsLoggedIn(true);
-        addNotification("Admin login successful", "success");
-        navigate("/admin/dashboard");
-      } else {
-        setIsAdminLoggedIn(false);
-        setIsLoggedIn(true);
-        addNotification("Login successful! Welcome back", "success");
-        navigate("/dashboard");
-      }
-    }, 1500);
+    }
+  };
+
+  const handleGoogle = async (credential) => {
+    setIsLoading(true);
+    try {
+      finishLogin(await apiGoogleLogin(credential));
+    } catch (err) {
+      setErrors({ user: "", pass: err.message });
+      addNotification(err.message, "error");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const bgGradient = isDarkMode
@@ -346,7 +360,7 @@ export default function Login({ setIsLoggedIn, setIsAdminLoggedIn }) {
                     />
                     <input
                       type="text"
-                      placeholder="doctor@example.com"
+                      placeholder="Email or username"
                       value={inputValue.user}
                       onChange={(e) =>
                         setInputValue({ ...inputValue, user: e.target.value })
@@ -423,7 +437,7 @@ export default function Login({ setIsLoggedIn, setIsAdminLoggedIn }) {
                       Password
                     </label>
                     <Link
-                      to="#"
+                      to="/contact"
                       style={{
                         fontSize: "12px",
                         color: "#0ea5e9",
@@ -572,6 +586,8 @@ export default function Login({ setIsLoggedIn, setIsAdminLoggedIn }) {
                   {isLoading ? "Signing In..." : "Sign In"}
                 </button>
               </form>
+
+              <GoogleButton onCredential={handleGoogle} isDarkMode={isDarkMode} text="signin_with" />
 
               {/* Footer */}
               <div style={{ marginTop: "clamp(20px, 3vw, 28px)", textAlign: "center" }}>

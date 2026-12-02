@@ -1,24 +1,46 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import AdminSidebar from "../../components/AdminSidebar";
 import { useDarkMode } from "../../context/DarkModeContext";
+import { useNotification } from "../../context/NotificationContext";
+import { apiAdminContent, apiAdminSaveContent } from "../../utils/api";
 import { Plus, Trash2, Save, Sparkles } from "lucide-react";
 
 export default function ContentManager({ setIsLoggedIn }) {
   const { isDarkMode } = useDarkMode();
-  const [items, setItems] = useState([
-    { id: 1, title: "Voice Screening", description: "Public screening page for demo users", type: "page" },
-    { id: 2, title: "Technology Overview", description: "Highlights AI and screening capabilities", type: "content" },
-  ]);
+  const { addNotification } = useNotification();
+  const [items, setItems] = useState([]);
   const [newItem, setNewItem] = useState({ title: "", description: "", type: "page" });
 
-  const addItem = () => {
-    if (!newItem.title.trim() || !newItem.description.trim()) return;
-    setItems([{ id: Date.now(), ...newItem }, ...items]);
-    setNewItem({ title: "", description: "", type: "page" });
+  useEffect(() => {
+    apiAdminContent()
+      .then((res) => setItems(res.items))
+      .catch((err) => addNotification(err.message, "error"));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const persist = async (next, okMessage) => {
+    try {
+      const res = await apiAdminSaveContent(next);
+      setItems(res.items);
+      addNotification(okMessage, "success");
+      return true;
+    } catch (err) {
+      addNotification(err.message, "error");
+      return false;
+    }
+  };
+
+  const addItem = async () => {
+    if (!newItem.title.trim() || !newItem.description.trim()) {
+      addNotification("Title and description are required", "error");
+      return;
+    }
+    const ok = await persist([{ id: Date.now(), ...newItem }, ...items], "Content added");
+    if (ok) setNewItem({ title: "", description: "", type: "page" });
   };
 
   const deleteItem = (id) => {
-    setItems(items.filter((item) => item.id !== id));
+    if (!window.confirm("Delete this content item?")) return;
+    persist(items.filter((item) => item.id !== id), "Content deleted");
   };
 
   const bgGradient = isDarkMode

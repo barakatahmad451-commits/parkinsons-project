@@ -44,7 +44,7 @@ export const VoiceRecorder = ({ onRecordingComplete, isDarkMode, isProcessing })
       };
 
       mediaRecorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: 'audio/wav' });
+        const blob = new Blob(chunksRef.current, { type: mediaRecorder.mimeType || 'audio/webm' });
         setRecordedBlob(blob);
         stream.getTracks().forEach(track => track.stop());
       };
@@ -60,7 +60,6 @@ export const VoiceRecorder = ({ onRecordingComplete, isDarkMode, isProcessing })
       mediaRecorderRef.current.stop();
       setIsRecording(false);
       setIsPaused(false);
-      setRecordingTime(0);
     }
   };
 
@@ -86,6 +85,8 @@ export const VoiceRecorder = ({ onRecordingComplete, isDarkMode, isProcessing })
   const handleSubmit = () => {
     if (recordedBlob && onRecordingComplete) {
       onRecordingComplete(recordedBlob);
+      setRecordedBlob(null);
+      setRecordingTime(0);
     }
   };
 
@@ -113,7 +114,7 @@ export const VoiceRecorder = ({ onRecordingComplete, isDarkMode, isProcessing })
               Record Your Voice
             </h3>
             <p style={{ color: textSecondary, fontSize: '13px', margin: '8px 0 0 0' }}>
-              Click the microphone to start recording (60 seconds max)
+              Press Start and say one vowel steadily for 4-5 seconds
             </p>
           </div>
 
@@ -307,7 +308,7 @@ export const VoiceRecorder = ({ onRecordingComplete, isDarkMode, isProcessing })
               Recording Complete
             </h3>
             <p style={{ color: textSecondary, fontSize: '13px', margin: '8px 0 0 0' }}>
-              Duration: {formatTime(recordingTime)} • Review and submit
+              Duration: {formatTime(recordingTime)} • Listen and add
             </p>
           </div>
 
@@ -370,7 +371,7 @@ export const VoiceRecorder = ({ onRecordingComplete, isDarkMode, isProcessing })
               onMouseLeave={(e) => (e.target.style.backgroundColor = '#10b981')}
             >
               <Check size={18} />
-              Analyze Voice
+              Add Recording
             </button>
           </div>
         </>

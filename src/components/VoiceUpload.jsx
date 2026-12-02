@@ -8,14 +8,14 @@ export const VoiceUpload = ({ onFileSelected, isDarkMode, isProcessing, maxSize 
   const [error, setError] = useState(null);
   const fileInputRef = useRef(null);
 
-  const validFormats = ['audio/wav', 'audio/mpeg', 'audio/flac', 'audio/mp3'];
-  const validExtensions = ['.wav', '.mp3', '.flac'];
+  const validFormats = ['audio/wav', 'audio/x-wav', 'audio/mpeg', 'audio/flac', 'audio/mp3', 'audio/mp4', 'audio/x-m4a', 'audio/webm', 'audio/ogg'];
+  const validExtensions = ['.wav', '.mp3', '.flac', '.m4a', '.webm', '.ogg'];
 
   const validateFile = (file) => {
     setError(null);
 
     if (!validFormats.includes(file.type) && !validExtensions.some(ext => file.name.toLowerCase().endsWith(ext))) {
-      setError('Invalid file format. Please upload WAV, MP3, or FLAC files only.');
+      setError('Invalid file format. Please upload WAV, MP3, FLAC, M4A, WEBM, or OGG files only.');
       return false;
     }
 
@@ -24,8 +24,8 @@ export const VoiceUpload = ({ onFileSelected, isDarkMode, isProcessing, maxSize 
       return false;
     }
 
-    if (file.size < 100 * 1024) {
-      setError('File too small. Please upload an audio file with at least 100KB.');
+    if (file.size < 10 * 1024) {
+      setError('File too small. Please upload an audio file of at least 10KB.');
       return false;
     }
 
@@ -35,9 +35,6 @@ export const VoiceUpload = ({ onFileSelected, isDarkMode, isProcessing, maxSize 
   const handleFile = (file) => {
     if (validateFile(file)) {
       setSelectedFile(file);
-      if (onFileSelected) {
-        onFileSelected(file);
-      }
     }
   };
 
@@ -71,7 +68,7 @@ export const VoiceUpload = ({ onFileSelected, isDarkMode, isProcessing, maxSize 
   const clearFile = () => {
     setSelectedFile(null);
     setError(null);
-    fileInputRef.current.value = '';
+    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const textPrimary = isDarkMode ? 'white' : '#0f1729';
@@ -93,7 +90,7 @@ export const VoiceUpload = ({ onFileSelected, isDarkMode, isProcessing, maxSize 
           Upload Audio File
         </h3>
         <p style={{ color: textSecondary, fontSize: '13px', margin: '8px 0 0 0' }}>
-          Supported: WAV, MP3, FLAC • Max {maxSize}MB
+          Supported: WAV, MP3, FLAC, M4A, WEBM, OGG • Max {maxSize}MB
         </p>
       </div>
 
@@ -130,7 +127,7 @@ export const VoiceUpload = ({ onFileSelected, isDarkMode, isProcessing, maxSize 
           <input
             ref={fileInputRef}
             type="file"
-            accept=".wav,.mp3,.flac"
+            accept=".wav,.mp3,.flac,.m4a,.webm,.ogg"
             onChange={handleChange}
             style={{ display: 'none' }}
             disabled={isProcessing}
@@ -193,7 +190,10 @@ export const VoiceUpload = ({ onFileSelected, isDarkMode, isProcessing, maxSize 
       {/* Submit Button */}
       {selectedFile && !error && (
         <button
-          onClick={() => onFileSelected && onFileSelected(selectedFile)}
+          onClick={() => {
+            if (onFileSelected) onFileSelected(selectedFile);
+            clearFile();
+          }}
           disabled={isProcessing}
           style={{
             width: '100%',
@@ -211,7 +211,7 @@ export const VoiceUpload = ({ onFileSelected, isDarkMode, isProcessing, maxSize 
           onMouseEnter={(e) => !isProcessing && (e.target.style.backgroundColor = '#059669')}
           onMouseLeave={(e) => (e.target.style.backgroundColor = '#10b981')}
         >
-          {isProcessing ? 'Processing...' : 'Analyze Audio'}
+          {isProcessing ? 'Processing...' : 'Add Recording'}
         </button>
       )}
     </div>

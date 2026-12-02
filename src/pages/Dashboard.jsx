@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import {
   LogOut,
@@ -29,28 +29,50 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
-import { mockPredictionsHistory, mockAnalyticsDashboard } from "../utils/mockData";
-
-// Generate chart data from mock predictions
-const generateChartData = () => {
-  const data = [
-    { name: "Mon", analyses: 12, healthy: 8, detected: 4 },
-    { name: "Tue", analyses: 15, healthy: 10, detected: 5 },
-    { name: "Wed", analyses: 18, healthy: 11, detected: 7 },
-    { name: "Thu", analyses: 22, healthy: 14, detected: 8 },
-    { name: "Fri", analyses: 25, healthy: 16, detected: 9 },
-    { name: "Sat", analyses: 20, healthy: 13, detected: 7 },
-  ];
-  return data;
-};
-
-const dashboardData = generateChartData();
+import { apiMyAnalyses, formatDate, formatTime, statusColor } from "../utils/api";
 
 export default function Dashboard({ setIsLoggedIn }) {
   const { isDarkMode } = useDarkMode();
   const navigate = useNavigate();
   const [hoveredStat, setHoveredStat] = useState(null);
   const [hoveredChart, setHoveredChart] = useState(null);
+  const [analyses, setAnalyses] = useState([]);
+
+  useEffect(() => {
+    apiMyAnalyses().then((res) => setAnalyses(res.analyses)).catch(() => {});
+  }, []);
+
+  const summary = useMemo(() => {
+    const count = (status) => analyses.filter((a) => a.status === status).length;
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const key = d.toLocaleDateString("en-CA");
+      const day = analyses.filter((a) => formatDate(a.created_at) === key);
+      days.push({
+        name: d.toLocaleDateString("en-US", { weekday: "short" }),
+        analyses: day.length,
+        healthy: day.filter((a) => a.status === "Likely Healthy").length,
+        detected: day.filter((a) => a.status === "Likely PD").length,
+      });
+    }
+    return {
+      total: analyses.length,
+      average: analyses.length ? Math.round(analyses.reduce((s, a) => s + a.score_percent, 0) / analyses.length) : 0,
+      healthy: count("Likely Healthy"),
+      inconclusive: count("Inconclusive"),
+      pd: count("Likely PD"),
+      days,
+    };
+  }, [analyses]);
+
+  const recent = analyses.slice(0, 5).map((a) => ({
+    status: a.status,
+    date: formatDate(a.created_at),
+    time: formatTime(a.created_at),
+    confidence: a.score_percent,
+  }));
 
   const handleLogout = () => {
     setIsLoggedIn(false);
@@ -185,28 +207,28 @@ export default function Dashboard({ setIsLoggedIn }) {
               {
                 icon: Brain,
                 label: "Total Analyses",
-                value: mockAnalyticsDashboard.totalAnalyses,
+                value: summary.total,
                 color: "#3b82f6",
                 unit: "",
               },
               {
                 icon: Heart,
-                label: "Avg Confidence",
-                value: mockAnalyticsDashboard.averageConfidence,
+                label: "Avg PD Score",
+                value: summary.average,
                 color: "#10b981",
                 unit: "%",
               },
               {
                 icon: Activity,
                 label: "Healthy Cases",
-                value: mockAnalyticsDashboard.severityDistribution.find(s => s.status === 'Healthy')?.count || 0,
+                value: summary.healthy,
                 color: "#10b981",
                 unit: "",
               },
               {
                 icon: TrendingUp,
-                label: "Risk Cases",
-                value: (mockAnalyticsDashboard.severityDistribution.find(s => s.status === 'Moderate')?.count || 0) + (mockAnalyticsDashboard.severityDistribution.find(s => s.status === 'Severe')?.count || 0),
+                label: "Likely PD Cases",
+                value: summary.pd,
                 color: "#ef4444",
                 unit: "",
               },
@@ -312,7 +334,7 @@ export default function Dashboard({ setIsLoggedIn }) {
                 Weekly Analysis Trend
               </h3>
               <ResponsiveContainer width="100%" height={250}>
-                <LineChart data={dashboardData}>
+                <LineChart data={summary.days}>
                   <CartesianGrid
                     strokeDasharray="3 3"
                     stroke={
@@ -385,17 +407,11 @@ export default function Dashboard({ setIsLoggedIn }) {
                 }}
               >
                 {[
-                  { label: "Healthy", value: mockAnalyticsDashboard.severityDistribution.healthy, color: "#10b981" },
-                  { label: "Early", value: mockAnalyticsDashboard.severityDistribution.early, color: "#f59e0b" },
-                  { label: "Moderate", value: mockAnalyticsDashboard.severityDistribution.moderate, color: "#ff7f50" },
-                  { label: "Severe", value: mockAnalyticsDashboard.severityDistribution.severe, color: "#ef4444" },
+                  { label: "Healthy", value: summary.healthy, color: "#10b981" },
+                  { label: "Inconclusive", value: summary.inconclusive, color: "#f59e0b" },
+                  { label: "Likely PD", value: summary.pd, color: "#ef4444" },
                 ].map((item, i) => {
-                  const maxValue = Math.max(
-                    mockAnalyticsDashboard.severityDistribution.healthy,
-                    mockAnalyticsDashboard.severityDistribution.early,
-                    mockAnalyticsDashboard.severityDistribution.moderate,
-                    mockAnalyticsDashboard.severityDistribution.severe
-                  );
+                  const maxValue = Math.max(1, summary.healthy, summary.inconclusive, summary.pd);
                   const heightPercent = (item.value / maxValue) * 100;
                   return (
                     <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "8px" }}>
@@ -496,13 +512,13 @@ export default function Dashboard({ setIsLoggedIn }) {
                 gap: "12px",
               }}
             >
-              {mockPredictionsHistory.slice(0, 5).map((prediction, i) => {
-                const statusColors = {
-                  Healthy: "#10b981",
-                  "Early Parkinson's": "#f59e0b",
-                  Moderate: "#ff7f50",
-                  Severe: "#ef4444",
-                };
+              {recent.length === 0 && (
+                <p style={{ fontSize: "13px", color: textSecondary, margin: 0 }}>
+                  No analyses yet. Start your first analysis below.
+                </p>
+              )}
+              {recent.map((prediction, i) => {
+                const statusColors = { [prediction.status]: statusColor(prediction.status) };
                 return (
                   <div
                     key={i}
@@ -529,7 +545,7 @@ export default function Dashboard({ setIsLoggedIn }) {
                         {prediction.confidence}%
                       </span>
                       <p style={{ fontSize: "11px", color: textSecondary, margin: "4px 0 0 0" }}>
-                        Confidence
+                        PD Score
                       </p>
                     </div>
                   </div>

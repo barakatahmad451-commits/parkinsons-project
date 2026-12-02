@@ -2,9 +2,10 @@ import { useState } from "react";
 import { Mail, Phone, MapPin } from "lucide-react";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
+import { useDarkMode } from "../context/DarkModeContext";
 
 export default function Contact() {
-  const [isDarkMode] = useState(true);
+  const { isDarkMode } = useDarkMode();
   const [formData, setFormData] = useState({ name: "", email: "", message: "" });
 
   const bgGradient = isDarkMode

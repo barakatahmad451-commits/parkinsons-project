@@ -36,7 +36,6 @@ export default function AdminSidebar({ setIsLoggedIn }) {
       submenu: [
         { label: "All Users", path: "/admin/users" },
         { label: "Add User", path: "/admin/users/add" },
-        { label: "User Roles", path: "/admin/users/roles" },
       ],
     },
     {
@@ -45,6 +44,7 @@ export default function AdminSidebar({ setIsLoggedIn }) {
       icon: FileText,
       submenu: [
         { label: "Analysis Reports", path: "/admin/reports/analysis" },
+        { label: "Activity Log", path: "/admin/reports/activity" },
         { label: "Export Data", path: "/admin/reports/export" },
       ],
     },
@@ -52,11 +52,8 @@ export default function AdminSidebar({ setIsLoggedIn }) {
       id: 4,
       label: "Documentation",
       icon: BarChart3,
-      submenu: [
-        { label: "FYP Docs", path: "/admin/docs/fyp" },
-        { label: "Templates", path: "/admin/docs/templates" },
-        { label: "Guidelines", path: "/admin/docs/guidelines" },
-      ],
+      path: "/admin/docs/fyp",
+      submenu: null,
     },
     {
       id: 5,

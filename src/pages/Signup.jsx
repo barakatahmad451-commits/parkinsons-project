@@ -5,9 +5,13 @@ import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import { useDarkMode } from "../context/DarkModeContext";
 import { useNotification } from "../context/NotificationContext";
+import { useAuth } from "../context/AuthContext";
+import { apiSignup, apiGoogleLogin } from "../utils/api";
+import GoogleButton from "../components/GoogleButton";
 
-export default function Signup({ setIsLoggedIn }) {
-  const { isDarkMode } = useDarkMode();
+export default function Signup() {
+  const { isDarkMode, toggleDarkMode } = useDarkMode();
+  const { signIn } = useAuth();
   const navigate = useNavigate();
   const { addNotification } = useNotification();
   const [showPassword, setShowPassword] = useState(false);
@@ -22,6 +26,7 @@ export default function Signup({ setIsLoggedIn }) {
   const [errors, setErrors] = useState({
     name: "",
     email: "",
+    user: "",
     pass: "",
     confirm: "",
     agree: "",
@@ -33,6 +38,7 @@ export default function Signup({ setIsLoggedIn }) {
     let newErrors = {
       name: "",
       email: "",
+      user: "",
       pass: "",
       confirm: "",
       agree: "",
@@ -58,12 +64,21 @@ export default function Signup({ setIsLoggedIn }) {
       isValid = false;
     }
 
+    // Username validation
+    if (!formData.user.trim()) {
+      newErrors.user = "Username is required";
+      isValid = false;
+    } else if (!/^[A-Za-z0-9_.]{3,30}$/.test(formData.user.trim())) {
+      newErrors.user = "3-30 characters: letters, numbers, dot or underscore";
+      isValid = false;
+    }
+
     // Password validation
     if (!formData.pass) {
       newErrors.pass = "Password is required";
       isValid = false;
-    } else if (formData.pass.length < 6) {
-      newErrors.pass = "Password must be at least 6 characters";
+    } else if (formData.pass.length < 8) {
+      newErrors.pass = "Password must be at least 8 characters";
       isValid = false;
     } else if (!/(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/.test(formData.pass)) {
       newErrors.pass = "Password must contain uppercase, lowercase, and numbers";
@@ -89,9 +104,22 @@ export default function Signup({ setIsLoggedIn }) {
     return isValid;
   };
 
-  const handleSubmit = (e) => {
+  // Email sign-up: the account is created, then the person signs in on the login page.
+  const finishSignup = () => {
+    addNotification("Account created successfully! Please sign in to continue", "success");
+    navigate("/login");
+  };
+
+  // Google sign-up signs the person straight in.
+  const finishGoogle = (res) => {
+    signIn(res.token, res.user);
+    addNotification("Welcome to NeuroVoice", "success");
+    navigate("/dashboard");
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    
+
     if (!validateForm()) {
       addNotification("Please fix the errors in the form", "error");
       return;
@@ -99,13 +127,27 @@ export default function Signup({ setIsLoggedIn }) {
 
     setIsLoading(true);
     addNotification("Creating your account...", "info");
-    
-    setTimeout(() => {
+    try {
+      await apiSignup(formData.name.trim(), formData.email.trim(), formData.pass, formData.user.trim());
+      finishSignup();
+    } catch (err) {
+      const field = /username/i.test(err.message) ? "user" : /email/i.test(err.message) ? "email" : /password/i.test(err.message) ? "pass" : "name";
+      setErrors((prev) => ({ ...prev, [field]: err.message }));
+      addNotification(err.message, "error");
+    } finally {
       setIsLoading(false);
-      setIsLoggedIn(true);
-      addNotification("Account created successfully! Welcome to NeuroVoice", "success");
-      navigate("/dashboard");
-    }, 1500);
+    }
+  };
+
+  const handleGoogle = async (credential) => {
+    setIsLoading(true);
+    try {
+      finishGoogle(await apiGoogleLogin(credential));
+    } catch (err) {
+      addNotification(err.message, "error");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const bgGradient = isDarkMode
@@ -526,6 +568,20 @@ export default function Signup({ setIsLoggedIn }) {
                   }}
                 />
               </div>
+              {errors.user && (
+                <div style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  marginTop: "6px",
+                  color: "#ef4444",
+                  fontSize: "12px",
+                  fontWeight: "500",
+                }}>
+                  <AlertCircle size={14} />
+                  {errors.user}
+                </div>
+              )}
             </div>
 
             {/* Password */}
@@ -830,6 +886,8 @@ export default function Signup({ setIsLoggedIn }) {
             </button>
           </form>
 
+          <GoogleButton onCredential={handleGoogle} isDarkMode={isDarkMode} text="signup_with" />
+
           {/* Footer */}
           <div style={{ marginTop: "28px", textAlign: "center" }}>
             <p
@@ -859,7 +917,7 @@ export default function Signup({ setIsLoggedIn }) {
 
           {/* Theme Toggle */}
           <button
-            onClick={() => setIsDarkMode(!isDarkMode)}
+            onClick={toggleDarkMode}
             style={{
               marginTop: "20px",
               width: "100%",

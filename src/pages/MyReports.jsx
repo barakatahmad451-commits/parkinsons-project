@@ -1,10 +1,11 @@
-import { useState } from "react";
-import { FileText, Download, Eye, Share2, Search, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { FileText, Download, Eye, Search, X } from "lucide-react";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import { useDarkMode } from "../context/DarkModeContext";
 import { useNotification } from "../context/NotificationContext";
-import { mockPredictionsHistory, generateMockFullReport } from "../utils/mockData";
+import { apiMyAnalyses, apiDeleteAnalysis, toPrediction, formatDate, formatTime, statusColor } from "../utils/api";
+import { generateReport } from "../utils/report";
 
 export default function MyReports({ setIsLoggedIn }) {
   const { isDarkMode } = useDarkMode();
@@ -12,6 +13,23 @@ export default function MyReports({ setIsLoggedIn }) {
   const [filterStatus, setFilterStatus] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedReport, setSelectedReport] = useState(null);
+  const [reports, setReports] = useState([]);
+
+  useEffect(() => {
+    apiMyAnalyses()
+      .then((res) =>
+        setReports(
+          res.analyses.map((a) => ({
+            ...a,
+            date: formatDate(a.created_at),
+            time: formatTime(a.created_at),
+            confidence: a.score_percent,
+            prediction: toPrediction(a),
+          }))
+        )
+      )
+      .catch((err) => addNotification(err.message, "error"));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const bgGradient = isDarkMode
     ? "linear-gradient(135deg, #0f1729 0%, rgba(20, 45, 100, 0.8) 100%)"
@@ -23,37 +41,37 @@ export default function MyReports({ setIsLoggedIn }) {
   const cardBorder = isDarkMode ? "1px solid rgba(59, 130, 246, 0.3)" : "1px solid rgba(59, 130, 246, 0.2)";
   const modalBg = isDarkMode ? "rgba(15, 23, 42, 0.95)" : "rgba(255, 255, 255, 0.95)";
 
-  const filterReports = mockPredictionsHistory.filter(report => {
+  const filterReports = reports.filter(report => {
     const matchesStatus = filterStatus === "all" || report.status === filterStatus;
     const matchesSearch = report.status.toLowerCase().includes(searchQuery.toLowerCase()) || 
                          report.date.includes(searchQuery);
     return matchesStatus && matchesSearch;
   });
 
-  const getStatusColor = (status) => {
-    switch(status) {
-      case "Healthy": return "#10b981";
-      case "Early Parkinson's": return "#f59e0b";
-      case "Moderate": return "#ff7f50";
-      case "Severe": return "#ef4444";
-      default: return "#6b7280";
-    }
-  };
+  const getStatusColor = (status) => statusColor(status);
 
   const handleDownloadReport = (report) => {
-    const reportContent = generateMockFullReport(report);
+    const reportContent = generateReport(report.prediction);
     const element = document.createElement('a');
     const file = new Blob([reportContent], { type: 'text/plain' });
     element.href = URL.createObjectURL(file);
-    element.download = `PD-Analysis-Report-${report.date}.txt`;
+    element.download = `PD-Analysis-Report-${report.date}-${report.id}.txt`;
     document.body.appendChild(element);
     element.click();
     document.body.removeChild(element);
     addNotification("Report downloaded successfully!", "success");
   };
 
-  const handleShareReport = (report) => {
-    addNotification(`Report share link copied to clipboard`, "info");
+  const handleDeleteReport = async (report) => {
+    if (!window.confirm("Delete this analysis and its saved recordings? This cannot be undone.")) return;
+    try {
+      await apiDeleteAnalysis(report.id);
+      setReports((prev) => prev.filter((r) => r.id !== report.id));
+      setSelectedReport(null);
+      addNotification("Report deleted", "success");
+    } catch (err) {
+      addNotification(err.message, "error");
+    }
   };
 
   return (
@@ -106,7 +124,7 @@ export default function MyReports({ setIsLoggedIn }) {
           </div>
 
           <div className="reports-filters" style={{ display: "flex", gap: "10px" }}>
-            {["all", "Healthy", "Early Parkinson's", "Moderate", "Severe"].map((status) => (
+            {["all", "Likely Healthy", "Inconclusive", "Likely PD"].map((status) => (
               <button
                 key={status}
                 onClick={() => setFilterStatus(status)}
@@ -149,7 +167,7 @@ export default function MyReports({ setIsLoggedIn }) {
           }}>
             <FileText size={60} color={textSecondary} style={{ margin: "0 auto 20px", opacity: 0.5 }} />
             <p style={{ color: textSecondary, fontSize: "16px", margin: 0 }}>
-              {mockPredictionsHistory.length === 0 ? "No reports yet. Start a new analysis!" : "No reports match your filters."}
+              {reports.length === 0 ? "No reports yet. Start a new analysis!" : "No reports match your filters."}
             </p>
           </div>
         ) : (
@@ -205,7 +223,7 @@ export default function MyReports({ setIsLoggedIn }) {
                       </span>
                     </div>
                     <p style={{ color: textSecondary, fontSize: "13px", margin: 0 }}>
-                      {report.date} at {report.time} • Confidence: {report.confidence}%
+                      {report.date} at {report.time} • PD Score: {report.confidence}%
                     </p>
                   </div>
                 </div>
@@ -335,7 +353,7 @@ export default function MyReports({ setIsLoggedIn }) {
                 borderRadius: "8px",
                 borderLeft: "3px solid #10b981",
               }}>
-                <p style={{ fontSize: "12px", color: textSecondary, margin: "0 0 8px 0" }}>Confidence Score</p>
+                <p style={{ fontSize: "12px", color: textSecondary, margin: "0 0 8px 0" }}>PD-Likelihood Score</p>
                 <p style={{ fontSize: "18px", fontWeight: "700", color: "#10b981", margin: 0 }}>
                   {selectedReport.confidence}%
                 </p>
@@ -354,7 +372,7 @@ export default function MyReports({ setIsLoggedIn }) {
                 Report Summary
               </p>
               <p style={{ fontSize: "13px", color: textPrimary, lineHeight: "1.6", margin: 0, whiteSpace: "pre-wrap" }}>
-                {generateMockFullReport(selectedReport).slice(0, 500)}...
+                {generateReport(selectedReport.prediction).slice(0, 500)}...
               </p>
             </div>
 
@@ -384,6 +402,24 @@ export default function MyReports({ setIsLoggedIn }) {
               >
                 <Download size={18} />
                 Download Full Report
+              </button>
+              <button
+                onClick={() => handleDeleteReport(selectedReport)}
+                style={{
+                  flex: 1,
+                  backgroundColor: "transparent",
+                  color: "#ef4444",
+                  border: "1px solid rgba(239, 68, 68, 0.3)",
+                  padding: "12px 20px",
+                  borderRadius: "8px",
+                  fontWeight: "600",
+                  cursor: "pointer",
+                  transition: "all 0.2s",
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "rgba(239, 68, 68, 0.1)")}
+                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
+              >
+                Delete
               </button>
               <button
                 onClick={() => setSelectedReport(null)}

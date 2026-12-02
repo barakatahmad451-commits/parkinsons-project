@@ -1,18 +1,36 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { User, Mail, Phone, Save, TrendingUp, Award, Calendar, Settings, Lock } from "lucide-react";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import { useDarkMode } from "../context/DarkModeContext";
+import { useNotification } from "../context/NotificationContext";
+import { useAuth } from "../context/AuthContext";
+import { apiMyAnalyses, apiUpdateMe, apiChangePassword, formatDateTime } from "../utils/api";
 
 export default function Profile({ setIsLoggedIn }) {
   const { isDarkMode } = useDarkMode();
-  const [profileData, setProfileData] = useState({
-    name: "Dr. Nimra & Dr. Yumna, Dr. Barakat",
-    email: "dr.nimra_barakat_yumna@medical.com",
-    phone: "+92 3308686716",
-    bio: "Healthcare professional interested in neurological screening"
-  });
+  const { user, setUser } = useAuth();
+  const { addNotification } = useNotification();
+  const navigate = useNavigate();
+  const fromUser = (u) => ({ name: u.name, email: u.email, phone: u.phone || "", bio: u.bio || "" });
+  const [profileData, setProfileData] = useState(fromUser(user));
   const [isEditing, setIsEditing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [analyses, setAnalyses] = useState([]);
+  const [showPassword, setShowPassword] = useState(false);
+  const [passwords, setPasswords] = useState({ current: "", next: "", confirm: "" });
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+
+  useEffect(() => {
+    apiMyAnalyses().then((res) => setAnalyses(res.analyses)).catch(() => {});
+  }, []);
+
+  const initials = user.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "U";
+  const memberSince = new Date(user.created_at).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+  const averageScore = analyses.length
+    ? `${Math.round(analyses.reduce((sum, a) => sum + a.score_percent, 0) / analyses.length)}%`
+    : "-";
 
   const bgGradient = isDarkMode
     ? "linear-gradient(135deg, #0f1729 0%, rgba(20, 45, 100, 0.8) 100%)"
@@ -25,14 +43,48 @@ export default function Profile({ setIsLoggedIn }) {
   const inputBg = isDarkMode ? "rgba(30, 58, 138, 0.5)" : "rgba(59, 130, 246, 0.1)";
 
   const userStats = [
-    { label: "Total Analyses", value: "24", icon: TrendingUp, color: "#3b82f6" },
-    { label: "Average Score", value: "89.5%", icon: Award, color: "#10b981" },
-    { label: "Member Since", value: "Aug 2025", icon: Calendar, color: "#f59e0b" },
+    { label: "Total Analyses", value: String(analyses.length), icon: TrendingUp, color: "#3b82f6" },
+    { label: "Average PD Score", value: averageScore, icon: Award, color: "#10b981" },
+    { label: "Member Since", value: memberSince, icon: Calendar, color: "#f59e0b" },
   ];
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    setIsSaving(true);
+    try {
+      const res = await apiUpdateMe({ name: profileData.name, phone: profileData.phone, bio: profileData.bio });
+      setUser(res.user);
+      setProfileData(fromUser(res.user));
+      setIsEditing(false);
+      addNotification("Profile updated successfully!", "success");
+    } catch (err) {
+      addNotification(err.message, "error");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleCancel = () => {
+    setProfileData(fromUser(user));
     setIsEditing(false);
-    alert("Profile updated successfully!");
+  };
+
+  const handleChangePassword = async () => {
+    if (passwords.next !== passwords.confirm) {
+      addNotification("New passwords do not match", "error");
+      return;
+    }
+    setIsChangingPassword(true);
+    try {
+      await apiChangePassword(user.has_password ? passwords.current : null, passwords.next);
+      setUser({ ...user, has_password: true });
+      setPasswords({ current: "", next: "", confirm: "" });
+      setShowPassword(false);
+      addNotification("Password changed successfully", "success");
+    } catch (err) {
+      addNotification(err.message, "error");
+    } finally {
+      setIsChangingPassword(false);
+    }
   };
 
   return (
@@ -77,14 +129,14 @@ export default function Profile({ setIsLoggedIn }) {
             fontWeight: "bold",
             color: "#3b82f6"
           }}>
-            SA
+            {initials}
           </div>
           <div style={{ flex: 1 }}>
             <h2 style={{ fontSize: "24px", fontWeight: "bold", color: textPrimary, margin: "0 0 8px 0" }}>
               {profileData.name}
             </h2>
             <p style={{ color: textSecondary, fontSize: "14px", margin: 0, marginBottom: "12px" }}>
-              Healthcare Professional • Voice Analysis Specialist
+              {user.role === "admin" ? "Administrator" : "NeuroVoice Member"}
             </p>
             <div style={{ display: "flex", gap: "20px", fontSize: "14px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px", color: textSecondary }}>
@@ -93,7 +145,7 @@ export default function Profile({ setIsLoggedIn }) {
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: "8px", color: textSecondary }}>
                 <Phone size={16} />
-                {profileData.phone}
+                {user.phone || "No phone added"}
               </div>
             </div>
           </div>
@@ -160,7 +212,7 @@ export default function Profile({ setIsLoggedIn }) {
                     <Icon size={18} color="#3b82f6" />
                     {field.label}
                   </label>
-                  {isEditing ? (
+                  {isEditing && field.key !== "email" ? (
                     <input
                       type="text"
                       value={profileData[field.key]}
@@ -208,7 +260,7 @@ export default function Profile({ setIsLoggedIn }) {
                 />
               ) : (
                 <p style={{ color: textSecondary, padding: "12px 0" }}>
-                  {profileData.bio}
+                  {profileData.bio || "No bio added"}
                 </p>
               )}
             </div>
@@ -219,6 +271,7 @@ export default function Profile({ setIsLoggedIn }) {
               <>
                 <button
                   onClick={handleSave}
+                  disabled={isSaving}
                   style={{
                     flex: 1,
                     backgroundColor: "#10b981",
@@ -236,10 +289,10 @@ export default function Profile({ setIsLoggedIn }) {
                   }}
                 >
                   <Save size={18} />
-                  Save Changes
+                  {isSaving ? "Saving..." : "Save Changes"}
                 </button>
                 <button
-                  onClick={() => setIsEditing(false)}
+                  onClick={handleCancel}
                   style={{
                     flex: 1,
                     backgroundColor: "#6b7280",
@@ -299,37 +352,37 @@ export default function Profile({ setIsLoggedIn }) {
                 Account Type
               </label>
               <p style={{ fontSize: "14px", fontWeight: "600", color: textPrimary, margin: 0 }}>
-                Professional
+                {user.role === "admin" ? "Administrator" : "Member"}
               </p>
             </div>
             <div>
               <label style={{ fontSize: "12px", color: textSecondary, display: "block", marginBottom: "8px", fontWeight: "600" }}>
-                Subscription Status
+                Account Status
               </label>
               <p style={{ fontSize: "14px", fontWeight: "600", color: "#10b981", margin: 0 }}>
-                ✓ Active (Premium)
+                ✓ Active
               </p>
             </div>
             <div>
               <label style={{ fontSize: "12px", color: textSecondary, display: "block", marginBottom: "8px", fontWeight: "600" }}>
-                Expires
+                Last Sign-in
               </label>
               <p style={{ fontSize: "14px", fontWeight: "600", color: textPrimary, margin: 0 }}>
-                Aug 2027
+                {formatDateTime(user.last_login_at) || "-"}
               </p>
             </div>
             <div>
               <label style={{ fontSize: "12px", color: textSecondary, display: "block", marginBottom: "8px", fontWeight: "600" }}>
-                Two-Factor Auth
+                Sign-in Method
               </label>
-              <p style={{ fontSize: "14px", fontWeight: "600", color: "#10b981", margin: 0 }}>
-                ✓ Enabled
+              <p style={{ fontSize: "14px", fontWeight: "600", color: textPrimary, margin: 0 }}>
+                {[user.has_password && "Email & password", user.has_google && "Google"].filter(Boolean).join(" + ")}
               </p>
             </div>
           </div>
 
           <div style={{ display: "flex", gap: "15px" }}>
-            <button style={{
+            <button onClick={() => setShowPassword(!showPassword)} style={{
               backgroundColor: "transparent",
               color: "#3b82f6",
               border: `1px solid rgba(59, 130, 246, 0.3)`,
@@ -345,9 +398,9 @@ export default function Profile({ setIsLoggedIn }) {
             onMouseEnter={(e) => e.currentTarget.style.backgroundColor = "rgba(59, 130, 246, 0.1)"}
             onMouseLeave={(e) => e.currentTarget.style.backgroundColor = "transparent"}>
               <Lock size={16} />
-              Change Password
+              {user.has_password ? "Change Password" : "Set Password"}
             </button>
-            <button style={{
+            <button onClick={() => { setIsLoggedIn(false); navigate("/"); }} style={{
               backgroundColor: "transparent",
               color: "#ef4444",
               border: `1px solid rgba(239, 68, 68, 0.3)`,
@@ -363,6 +416,50 @@ export default function Profile({ setIsLoggedIn }) {
               Logout
             </button>
           </div>
+
+          {showPassword && (
+            <div style={{ display: "grid", gap: "12px", marginTop: "20px", maxWidth: "400px" }}>
+              {[
+                ...(user.has_password ? [{ key: "current", label: "Current password" }] : []),
+                { key: "next", label: "New password (8+ characters, upper, lower, number)" },
+                { key: "confirm", label: "Confirm new password" },
+              ].map((f) => (
+                <input
+                  key={f.key}
+                  type="password"
+                  placeholder={f.label}
+                  value={passwords[f.key]}
+                  onChange={(e) => setPasswords({ ...passwords, [f.key]: e.target.value })}
+                  style={{
+                    width: "100%",
+                    padding: "12px",
+                    backgroundColor: inputBg,
+                    border: isDarkMode ? "1px solid rgba(59, 130, 246, 0.4)" : "1px solid rgba(59, 130, 246, 0.3)",
+                    color: isDarkMode ? "white" : "#0f1729",
+                    borderRadius: "8px",
+                    fontSize: "14px",
+                    boxSizing: "border-box"
+                  }}
+                />
+              ))}
+              <button
+                onClick={handleChangePassword}
+                disabled={isChangingPassword}
+                style={{
+                  backgroundColor: "#10b981",
+                  color: "white",
+                  border: "none",
+                  padding: "12px",
+                  borderRadius: "8px",
+                  fontSize: "14px",
+                  fontWeight: "600",
+                  cursor: isChangingPassword ? "not-allowed" : "pointer"
+                }}
+              >
+                {isChangingPassword ? "Saving..." : "Save Password"}
+              </button>
+            </div>
+          )}
         </div>
       </div>
       <Footer isAuthenticated={true} />

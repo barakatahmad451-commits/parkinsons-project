@@ -5,8 +5,10 @@ import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import { useDarkMode } from "../context/DarkModeContext";
 import { useNotification } from "../context/NotificationContext";
+import { useAuth } from "../context/AuthContext";
+import { apiLogin, apiLogout, setToken, clearToken } from "../utils/api";
 
-export default function AdminLogin({ setIsAdminLoggedIn }) {
+export default function AdminLogin() {
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -15,6 +17,7 @@ export default function AdminLogin({ setIsAdminLoggedIn }) {
   const { isDarkMode } = useDarkMode();
   const navigate = useNavigate();
   const { addNotification } = useNotification();
+  const { signIn } = useAuth();
 
   const validateForm = () => {
     const nextErrors = { email: "", password: "" };
@@ -40,7 +43,7 @@ export default function AdminLogin({ setIsAdminLoggedIn }) {
     return isValid;
   };
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
 
     if (!validateForm()) {
@@ -48,21 +51,25 @@ export default function AdminLogin({ setIsAdminLoggedIn }) {
       return;
     }
 
-    if (email.trim().toLowerCase() !== "admin@neurovox.com" || password !== "Admin@123") {
-      setErrors({ email: "Invalid admin credentials", password: "Invalid admin credentials" });
-      addNotification("Invalid admin credentials", "error");
-      return;
-    }
-
     setIsLoading(true);
     addNotification("Signing in to admin panel", "info");
-
-    setTimeout(() => {
-      setIsLoading(false);
-      setIsAdminLoggedIn(true);
+    try {
+      const res = await apiLogin(email.trim(), password);
+      if (res.user.role !== "admin") {
+        setToken(res.token);
+        await apiLogout().catch(() => {});
+        clearToken();
+        throw new Error("This account does not have admin access");
+      }
+      signIn(res.token, res.user);
       addNotification("Admin login successful", "success");
       navigate("/admin/dashboard");
-    }, 1200);
+    } catch (err) {
+      setErrors({ email: "", password: err.message });
+      addNotification(err.message, "error");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const bgGradient = isDarkMode

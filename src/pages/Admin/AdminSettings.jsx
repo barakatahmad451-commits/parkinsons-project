@@ -1,19 +1,31 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Save, RotateCcw } from "lucide-react";
 import AdminSidebar from "../../components/AdminSidebar";
 import { useDarkMode } from "../../context/DarkModeContext";
+import { useNotification } from "../../context/NotificationContext";
+import { apiAdminSettings, apiAdminSaveSettings } from "../../utils/api";
+
+const DEFAULTS = {
+  appName: "NeuroVoice",
+  appVersion: "1.0.0",
+  maxUploadSize: "10",
+  sessionTimeout: "120",
+  enableNotifications: true,
+  enableAnalytics: true,
+  maintenanceMode: false,
+};
 
 export default function AdminSettings({ setIsLoggedIn }) {
   const { isDarkMode } = useDarkMode();
-  const [settings, setSettings] = useState({
-    appName: "NeuroVoice",
-    appVersion: "1.0.0",
-    maxUploadSize: "50",
-    sessionTimeout: "30",
-    enableNotifications: true,
-    enableAnalytics: true,
-    maintenanceMode: false,
-  });
+  const { addNotification } = useNotification();
+  const [settings, setSettings] = useState(DEFAULTS);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    apiAdminSettings()
+      .then((res) => setSettings({ ...DEFAULTS, ...res.settings }))
+      .catch((err) => addNotification(err.message, "error"));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [saved, setSaved] = useState(false);
 
@@ -31,24 +43,26 @@ export default function AdminSettings({ setIsLoggedIn }) {
     setSaved(false);
   };
 
-  const handleSave = () => {
-    setSaved(true);
-    setTimeout(() => setSaved(false), 3000);
+  const handleSave = async () => {
+    setBusy(true);
+    try {
+      const res = await apiAdminSaveSettings(settings);
+      setSettings({ ...DEFAULTS, ...res.settings });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } catch (err) {
+      addNotification(err.message, "error");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleReset = () => {
-    setSettings({
-      appName: "NeuroVoice",
-      appVersion: "1.0.0",
-      maxUploadSize: "50",
-      sessionTimeout: "30",
-      enableNotifications: true,
-      enableAnalytics: true,
-      maintenanceMode: false,
-    });
+    setSettings(DEFAULTS);
+    setSaved(false);
   };
 
-  const SettingInput = ({ label, value, onChange, type = "text", placeholder = "" }) => (
+  const SettingInput = useCallback(({ label, value, onChange, type = "text", placeholder = "" }) => (
     <div style={{ marginBottom: "20px" }}>
       <label style={{ display: "block", color: textPrimary, fontWeight: "600", marginBottom: "8px", fontSize: "14px" }}>
         {label}
@@ -84,7 +98,7 @@ export default function AdminSettings({ setIsLoggedIn }) {
         <input
           type={type}
           value={value}
-          onChange={(e) => onChange(type === "number" ? parseInt(e.target.value) || 0 : e.target.value)}
+          onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           style={{
             width: "100%",
@@ -109,7 +123,7 @@ export default function AdminSettings({ setIsLoggedIn }) {
         />
       )}
     </div>
-  );
+  ), [isDarkMode, textPrimary]);
 
   return (
     <div style={{ display: "flex", minHeight: "100vh", background: bgGradient }}>
@@ -237,6 +251,7 @@ export default function AdminSettings({ setIsLoggedIn }) {
             >
               <button
                 onClick={handleSave}
+                disabled={busy}
                 style={{
                   display: "flex",
                   alignItems: "center",

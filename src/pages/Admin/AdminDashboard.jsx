@@ -1,25 +1,37 @@
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Users, FileText, BarChart3, TrendingUp } from "lucide-react";
 import AdminSidebar from "../../components/AdminSidebar";
 import { useDarkMode } from "../../context/DarkModeContext";
+import { useNotification } from "../../context/NotificationContext";
+import { apiAdminStats, ACTION_LABELS, timeAgo } from "../../utils/api";
 
 export default function AdminDashboard({ setIsLoggedIn }) {
   const { isDarkMode } = useDarkMode();
   const navigate = useNavigate();
 
+  const { addNotification } = useNotification();
+  const [data, setData] = useState(null);
+
+  useEffect(() => {
+    apiAdminStats()
+      .then(setData)
+      .catch((err) => addNotification(err.message, "error"));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const stats = [
-    { label: "Total Users", value: "1,234", icon: Users, color: "#3b82f6" },
-    { label: "Total Reports", value: "5,678", icon: FileText, color: "#10b981" },
-    { label: "Avg Rating", value: "4.8/5", icon: TrendingUp, color: "#f59e0b" },
-    { label: "Active Sessions", value: "342", icon: BarChart3, color: "#8b5cf6" },
+    { label: "Total Users", value: data ? data.users_total : "-", icon: Users, color: "#3b82f6" },
+    { label: "Total Reports", value: data ? data.analyses_total : "-", icon: FileText, color: "#10b981" },
+    { label: "Avg PD Score", value: data ? `${data.average_score}%` : "-", icon: TrendingUp, color: "#f59e0b" },
+    { label: "Active Sessions", value: data ? data.active_sessions : "-", icon: BarChart3, color: "#8b5cf6" },
   ];
 
-  const recentActivity = [
-    { id: 1, user: "Ahmed Khan", action: "Created new analysis", time: "2 mins ago" },
-    { id: 2, user: "Fatima Ali", action: "Downloaded report", time: "15 mins ago" },
-    { id: 3, user: "Hassan Raza", action: "Updated profile", time: "1 hour ago" },
-    { id: 4, user: "Ayesha Malik", action: "Completed screening", time: "2 hours ago" },
-  ];
+  const recentActivity = (data ? data.recent_activity : []).map((a) => ({
+    id: a.id,
+    user: a.user_name || a.email || "Unknown",
+    action: `${ACTION_LABELS[a.action] || a.action}${a.detail ? ` - ${a.detail}` : ""}`,
+    time: timeAgo(a.created_at),
+  }));
 
   const bgGradient = isDarkMode
     ? "linear-gradient(135deg, #0f1729 0%, rgba(20, 45, 100, 0.8) 100%)"

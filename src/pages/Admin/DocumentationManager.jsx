@@ -1,48 +1,36 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Trash2, Edit2, Plus, Download } from "lucide-react";
 import AdminSidebar from "../../components/AdminSidebar";
 import { useDarkMode } from "../../context/DarkModeContext";
+import { useNotification } from "../../context/NotificationContext";
+import {
+  apiAdminDocuments,
+  apiAdminUploadDocument,
+  apiAdminUpdateDocument,
+  apiAdminDeleteDocument,
+  apiAdminDocumentBlob,
+} from "../../utils/api";
+
+const STATUSES = ["Draft", "In Review", "Approved"];
+
+const formatSize = (bytes) => {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
+};
 
 export default function DocumentationManager({ setIsLoggedIn }) {
   const { isDarkMode } = useDarkMode();
-  const [documents, setDocuments] = useState([
-    {
-      id: 1,
-      title: "FYP Project Proposal",
-      type: "PDF",
-      author: "Hassan Raza",
-      size: "2.4 MB",
-      uploaded: "2024-03-15",
-      status: "Approved",
-    },
-    {
-      id: 2,
-      title: "Technical Documentation",
-      type: "DOCX",
-      author: "Ahmed Khan",
-      size: "1.8 MB",
-      uploaded: "2024-03-10",
-      status: "In Review",
-    },
-    {
-      id: 3,
-      title: "System Architecture",
-      type: "PDF",
-      author: "Fatima Ali",
-      size: "3.2 MB",
-      uploaded: "2024-03-18",
-      status: "Approved",
-    },
-    {
-      id: 4,
-      title: "API Reference Guide",
-      type: "DOCX",
-      author: "Ali Hassan",
-      size: "1.5 MB",
-      uploaded: "2024-03-12",
-      status: "Draft",
-    },
-  ]);
+  const { addNotification } = useNotification();
+  const [documents, setDocuments] = useState([]);
+  const [uploading, setUploading] = useState(false);
+  const fileRef = useRef(null);
+
+  useEffect(() => {
+    apiAdminDocuments()
+      .then((res) => setDocuments(res.documents))
+      .catch((err) => addNotification(err.message, "error"));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const bgGradient = isDarkMode
     ? "linear-gradient(135deg, #0f1729 0%, rgba(20, 45, 100, 0.8) 100%)"
@@ -67,8 +55,63 @@ export default function DocumentationManager({ setIsLoggedIn }) {
     }
   };
 
-  const handleDelete = (id) => {
-    setDocuments(documents.filter((doc) => doc.id !== id));
+  const handleDelete = async (doc) => {
+    if (!window.confirm(`Delete "${doc.title}"? The file will be removed from the server.`)) return;
+    try {
+      await apiAdminDeleteDocument(doc.id);
+      setDocuments((prev) => prev.filter((d) => d.id !== doc.id));
+      addNotification("Document deleted", "success");
+    } catch (err) {
+      addNotification(err.message, "error");
+    }
+  };
+
+  const handleUpload = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploading(true);
+    try {
+      const res = await apiAdminUploadDocument(file, "", "Draft");
+      setDocuments((prev) => [res.document, ...prev]);
+      addNotification("Document uploaded", "success");
+    } catch (err) {
+      addNotification(err.message, "error");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleDownload = async (doc) => {
+    try {
+      const blob = await apiAdminDocumentBlob(doc.id);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = doc.filename || doc.title;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } catch (err) {
+      addNotification(err.message, "error");
+    }
+  };
+
+  const handleEdit = async (doc) => {
+    const title = window.prompt("Document title:", doc.title);
+    if (title === null) return;
+    const status = window.prompt(`Status (${STATUSES.join(" / ")}):`, doc.status);
+    if (status === null) return;
+    if (!STATUSES.includes(status.trim())) {
+      addNotification(`Status must be one of: ${STATUSES.join(", ")}`, "error");
+      return;
+    }
+    try {
+      const res = await apiAdminUpdateDocument(doc.id, { title: title.trim(), status: status.trim() });
+      setDocuments((prev) => prev.map((d) => (d.id === doc.id ? res.document : d)));
+      addNotification("Document updated", "success");
+    } catch (err) {
+      addNotification(err.message, "error");
+    }
   };
 
   return (
@@ -87,7 +130,10 @@ export default function DocumentationManager({ setIsLoggedIn }) {
                 Total Documents: {documents.length}
               </p>
             </div>
+            <input ref={fileRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.png,.jpg,.jpeg" onChange={handleUpload} style={{ display: "none" }} />
             <button
+              onClick={() => fileRef.current && fileRef.current.click()}
+              disabled={uploading}
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -113,7 +159,7 @@ export default function DocumentationManager({ setIsLoggedIn }) {
               }}
             >
               <Plus size={18} />
-              Upload Document
+              {uploading ? "Uploading..." : "Upload Document"}
             </button>
           </div>
 
@@ -125,6 +171,9 @@ export default function DocumentationManager({ setIsLoggedIn }) {
               gap: "20px",
             }}
           >
+            {documents.length === 0 && (
+              <p style={{ color: textSecondary }}>No documents yet. Click "Upload Document" to add one.</p>
+            )}
             {documents.map((doc) => (
               <div
                 key={doc.id}
@@ -190,10 +239,10 @@ export default function DocumentationManager({ setIsLoggedIn }) {
                 {/* Document Info */}
                 <div style={{ marginBottom: "15px" }}>
                   <p style={{ fontSize: "12px", color: textSecondary, margin: "5px 0" }}>
-                    Author: {doc.author}
+                    Uploaded by: {doc.author}
                   </p>
                   <p style={{ fontSize: "12px", color: textSecondary, margin: "5px 0" }}>
-                    Size: {doc.size}
+                    Size: {formatSize(doc.size)}
                   </p>
                   <p style={{ fontSize: "12px", color: textSecondary, margin: "5px 0" }}>
                     Uploaded: {doc.uploaded}
@@ -203,6 +252,7 @@ export default function DocumentationManager({ setIsLoggedIn }) {
                 {/* Actions */}
                 <div style={{ display: "flex", gap: "10px" }}>
                   <button
+                    onClick={() => handleDownload(doc)}
                     style={{
                       flex: 1,
                       display: "flex",
@@ -230,6 +280,7 @@ export default function DocumentationManager({ setIsLoggedIn }) {
                     Download
                   </button>
                   <button
+                    onClick={() => handleEdit(doc)}
                     style={{
                       flex: 1,
                       display: "flex",
@@ -257,7 +308,7 @@ export default function DocumentationManager({ setIsLoggedIn }) {
                     Edit
                   </button>
                   <button
-                    onClick={() => handleDelete(doc.id)}
+                    onClick={() => handleDelete(doc)}
                     style={{
                       display: "flex",
                       alignItems: "center",
